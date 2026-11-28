@@ -183,40 +183,25 @@ public enum WhatsNew {
 public struct WhatsNewSheet: View {
     @Environment(\.dismiss) private var dismiss
     let releases: [WhatsNew.Release]
-    /// What the notes are for when it is not the app itself, e.g. "the core".
-    let subject: String
+    /// Nil is the app-only sheet; an empty array still labels the Mac notes.
+    let coreReleases: [WhatsNew.Release]?
 
-    public init(releases: [WhatsNew.Release], subject: String = "") {
+    public init(releases: [WhatsNew.Release], coreReleases: [WhatsNew.Release]? = nil) {
         self.releases = releases
-        self.subject = subject
+        self.coreReleases = coreReleases
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(releases.count == 1 ? "What's New in \(subject.isEmpty ? "" : subject + " ")\(releases[0].version)"
-                 : "What's New" + (subject.isEmpty ? "" : " in \(subject)"))
+            Text(coreReleases == nil && releases.count == 1 ? "What's New in \(releases[0].version)" : "What's New")
                 .font(.title2.bold())
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    ForEach(releases, id: \.version) { release in
-                        VStack(alignment: .leading, spacing: 10) {
-                            if releases.count > 1 {
-                                Text(release.version).font(.title3.bold()).foregroundStyle(.secondary)
-                            }
-                            ForEach(Array(release.sections.enumerated()), id: \.offset) { _, section in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    if !section.title.isEmpty { Text(section.title).font(.headline) }
-                                    // By position: two PRs can share a title.
-                                    ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                                        Label {
-                                            Text(WhatsNew.text(item))
-                                        } icon: {
-                                            Text("•").foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    if let coreReleases {
+                        releaseList(releases, heading: "Mac")
+                        releaseList(coreReleases, heading: "Core")
+                    } else {
+                        releaseList(releases)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -234,5 +219,38 @@ public struct WhatsNewSheet: View {
         #else
         .presentationDetents([.medium, .large])
         #endif
+    }
+
+    @ViewBuilder
+    private func releaseList(_ releases: [WhatsNew.Release], heading: String? = nil) -> some View {
+        if !releases.isEmpty {
+            VStack(alignment: .leading, spacing: 16) {
+                if let heading {
+                    Text(heading).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                }
+                ForEach(releases, id: \.version) { release in
+                    VStack(alignment: .leading, spacing: 10) {
+                        if heading != nil || releases.count > 1 {
+                            Text(release.version)
+                                .font(heading == nil ? .title3.bold() : .subheadline.bold())
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(Array(release.sections.enumerated()), id: \.offset) { _, section in
+                            VStack(alignment: .leading, spacing: 6) {
+                                if !section.title.isEmpty { Text(section.title).font(.headline) }
+                                // By position: two PRs can share a title.
+                                ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                                    Label {
+                                        Text(WhatsNew.text(item))
+                                    } icon: {
+                                        Text("•").foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
