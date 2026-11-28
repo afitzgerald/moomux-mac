@@ -765,6 +765,7 @@ different widths.
 | | Mac | iPhone |
 |---|---|---|
 | Attach | select / double-click / ⌘↩ | tap |
+| Start fresh with an agent | parked detail → Attach dropdown | not exposed |
 | Archive / Unarchive | ⌘E, context menu | trailing swipe, Details, pane ⋯ |
 | Pin to Top / Unpin | Session menu, context menu | trailing swipe, Details, pane ⋯ |
 | Details | inspector ⌘I | trailing swipe; pane ⋯ → Details |
@@ -784,6 +785,19 @@ different widths.
 
 The pane's ⋯ button opens a scrollable sheet with New Session, Browser, Details, Text Size,
 and the same session actions as Details.
+
+The Mac's parked-session Attach dropdown offers **Start fresh with…**, including the current
+agent. It uses the core's `StartFresh` operation to start a new conversation in the same worktree,
+keeping the branch, changes, ticket and PR. Ordinary Attach resumes a conversation only when
+the core can verify its identity; a refusal is shown verbatim and never triggers a fresh start.
+Claude and OpenCode have preassigned identities. Codex and Antigravity bind the launched
+conversation through native hooks tied to that launch's generation and workspace. Missing,
+disabled or untrusted capture cannot fall back to directory history: one new entry alone is not
+proof that it belongs to this session. A launch hint opens Info alongside the Mac terminal, so
+Codex's instruction to trust the capture hooks in `/hooks` remains visible after attaching.
+The core refuses a live session; an older core reports that an upgrade is needed, without falling
+back to ordinary resume. This entry point is Mac-only for now (D44); the iPhone still offers
+ordinary Attach.
 
 The Mac row's context menu and the phone's session actions run in one order:
 links; Folder, Archive, Edit/Rename, Tags; then Kill tmux and Delete. The Mac's own tools (Review,
