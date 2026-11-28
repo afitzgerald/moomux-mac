@@ -330,12 +330,8 @@ public final class AppState {
         /// place projects are managed from, and one host for the dialogs that
         /// managing them raises.
         case settings
-        /// Release notes for every release newer than `after`, the version last
-        /// seen; nil shows the running release alone. Help passes "0", which
-        /// every version is newer than, for the whole baked history.
-        case whatsNew(after: String?)
-        /// The core's notes for the releases since the core version last seen.
-        case coreWhatsNew([WhatsNew.Release])
+        /// Help shows the available history; the upgrade sheet shows unseen notes.
+        case whatsNew(history: Bool)
         case acknowledgements
         public var id: Self { self }
     }
@@ -802,7 +798,7 @@ public final class AppState {
     /// than "core too old", and `folderView` must not fall back on it: the
     /// launch-time `Sessions` pull lands first and would draw project-first
     /// for a beat before the snapshot flips it.
-    private var streamAnswered = false
+    public private(set) var streamAnswered = false
     /// No view reads this, and `@Observable` fires on any assignment.
     @ObservationIgnored private var notifier: Notifier?
     /// Which computer this store talks to, for its banners and its share of

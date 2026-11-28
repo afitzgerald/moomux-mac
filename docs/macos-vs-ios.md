@@ -1040,9 +1040,10 @@ Not questions, just things out of step. Fix them and remove them from here.
 3. **The phone does not draw empty folders.** The Mac's folder-first sidebar adds a header for a
    folder nothing is filed in (`Layout.withEmptyFolders`), so it can be renamed or deleted. The
    phone's list does not, so such a folder can only be removed from the Mac.
-4. **The phone does not show the core's release notes.** The Mac opens a second What's New sheet
-   for the core's own notes (`Snapshot.whatsNew`, its own `WhatsNew.coreSeenKey`) once per core
-   upgrade. The snapshot reaches the phone's store too, but nothing there presents it.
+4. **The phone does not show the core's release notes.** The Mac shows its own notes and the
+   core's (`Snapshot.whatsNew`) in one What's New sheet, with separate seen versions for upgrades.
+   Help → What's New shows both available histories on the Mac. The snapshot reaches the phone's
+   store too, but nothing there presents the core's notes.
 5. **The phone's Select mode only deletes.** On the Mac a multi-selection's row menu (and the
    Session menu) also files, pins, protects, archives and kills tmux for the whole batch
    (`AppState.targets`, the `[Session]` setters). The phone's bottom bar has Merged or Closed and
