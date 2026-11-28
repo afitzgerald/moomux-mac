@@ -192,10 +192,10 @@ struct SessionCommands: Commands {
             .disabled(app.folderRows.isEmpty)
         }
         // Replaces "Moomux Help", which has no help book behind it and could
-        // only say help isn't available. Off in a local build with no notes.
+        // only say help isn't available.
         CommandGroup(replacing: .help) {
-            Button("What's New in Moomux") { app.sheet = .whatsNew(after: "0") }
-                .disabled(WhatsNew.releases.isEmpty)
+            Button("What's New in Moomux") { app.sheet = .whatsNew(history: true) }
+                .disabled(WhatsNew.releases.isEmpty && app.coreWhatsNew?.releases.isEmpty != false)
             Button("Acknowledgements") { app.sheet = .acknowledgements }
                 .disabled(Acknowledgements.text.isEmpty)
         }

@@ -52,30 +52,38 @@ struct AgentsAndModelsScreen: View {
     let app: AppState
     let computerName: String
 
+    private var modelAgents: [String] {
+        let openCode = NewSessionForm.openCode
+        var agents = app.allAgentNames.filter { $0 != openCode && !app.modelRows(for: $0).isEmpty }
+        if app.allAgentNames.contains(openCode) || !app.openCodeModelRows(discovered: []).isEmpty {
+            agents.append(openCode)
+        }
+        return agents
+    }
+
     var body: some View {
-        let modelAgents = app.modelSettingsAgents
+        let agentsWithModels = modelAgents
         Form {
             Section {
                 ForEach(app.allAgentNames, id: \.self) { agent in
                     let shown = !app.hiddenAgents.contains(agent)
                     Toggle(agentName(agent), isOn: Binding(
-                        get: { shown }, set: { app.setAgentHidden(agent, hidden: !$0) }))
-                        .disabled(shown && app.agentNames.count == 1)
+                        get: { shown }, set: { app.setAgentExcluded(agent, hidden: !$0) }))
+                        .disabled(app.connection != .connected || (shown && app.agentNames.count == 1))
                 }
             } header: {
-                Text("Agents on This iPhone")
+                Text("Agents Shared on \(computerName)")
             } footer: {
-                Text("Choose which agents appear in the iPhone’s pickers. Keep at least one visible.")
+                Text("Choose which agents appear in session pickers on this computer and its connected devices. Keep at least one visible.")
             }
             Section {
-                if modelAgents.isEmpty {
+                if agentsWithModels.isEmpty {
                     Text("No model lists are available yet.").foregroundStyle(.secondary)
                 }
-                ForEach(modelAgents, id: \.self) { agent in
+                ForEach(agentsWithModels, id: \.self) { agent in
                     NavigationLink(agentName(agent)) {
                         Form {
-                            ModelVisibilitySection(app: app, agent: agent,
-                                                   footer: "Model visibility is shared across projects on \(computerName).")
+                            ModelVisibilitySection(app: app, agent: agent, computerName: computerName)
                         }
                         .settingsError(app)
                         .navigationTitle("\(agentName(agent)) Models")
@@ -87,6 +95,7 @@ struct AgentsAndModelsScreen: View {
                 Text("Choose which named models appear in Moomux’s pickers. The agent’s default stays available.")
             }
         }
+        .settingsError(app)
         .navigationTitle("Agents & Models")
         .navigationBarTitleDisplayMode(.inline)
     }

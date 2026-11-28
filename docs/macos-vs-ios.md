@@ -875,7 +875,7 @@ exits.** Both build on `NewSessionForm` and the core's `AgentOptions`.
 
 **D47. Two kinds of setting, and only one is shared.**
 - **Shared (`config.toml`).** Everything in `config.toml` lives on the core, so both apps see the
-  same value. The phone can edit model visibility and selected new-session defaults.
+  same value. The phone can edit agent and model visibility and selected new-session defaults.
 - **Per device (`UserDefaults.standard`).** Everything else is in each app's own domain, and
   nothing carries it across.
 
@@ -887,9 +887,9 @@ rg -n 'NSUbiquitousKeyValueStore' Sources                             # nothing:
 | Setting | Where it lives | Mac | iPhone |
 |---|---|---|---|
 | projects, skip-permissions, base branch, branch prefix, emoji | core | ✅ Settings → Projects | applies, not editable |
-| last agent (`last_agent`) | core | written by every create, presets New Session | the same |
-| hidden models (`excluded_models`) | core | ✅ Settings → General → Hidden models | ✅ Settings → Agents & Models, also from Usage |
-| hidden agent types (`hiddenAgents`) | device | ✅ Settings → General → Hidden agents | ✅ Settings → Agents & Models, also from Usage |
+| last agent (`last_agent`) | core | written by every create, presets New Session when visible | the same |
+| hidden models (`excluded_models`) | core | ✅ Settings → General → Hidden models; OpenCode models discovered across all projects on the core | ✅ Settings → Agents & Models, also from Usage |
+| hidden agent types (`excluded_agents`) | core | ✅ Settings → General → Hidden agents; existing sessions can keep their agent | ✅ Settings → Agents & Models, also from Usage |
 | send first prompt by default, terminal pane in new sessions | core | ✅ Settings → General | ✅ Settings → New Sessions |
 | sort by last opened | core | ✅ Settings → General | applies, not editable |
 | theme | core | ✅ Settings → Appearance | theme colours apply to the rows |
@@ -1043,9 +1043,10 @@ Not questions, just things out of step. Fix them and remove them from here.
 3. **The phone does not draw empty folders.** The Mac's folder-first sidebar adds a header for a
    folder nothing is filed in (`Layout.withEmptyFolders`), so it can be renamed or deleted. The
    phone's list does not, so such a folder can only be removed from the Mac.
-4. **The phone does not show the core's release notes.** The Mac opens a second What's New sheet
-   for the core's own notes (`Snapshot.whatsNew`, its own `WhatsNew.coreSeenKey`) once per core
-   upgrade. The snapshot reaches the phone's store too, but nothing there presents it.
+4. **The phone does not show the core's release notes.** The Mac shows its own notes and the
+   core's (`Snapshot.whatsNew`) in one What's New sheet, with separate seen versions for upgrades.
+   Help → What's New shows both available histories on the Mac. The snapshot reaches the phone's
+   store too, but nothing there presents the core's notes.
 5. **The phone's Select mode only deletes.** On the Mac a multi-selection's row menu (and the
    Session menu) also files, pins, protects, archives and kills tmux for the whole batch
    (`AppState.targets`, the `[Session]` setters). The phone's bottom bar has Merged or Closed and

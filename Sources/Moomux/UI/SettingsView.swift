@@ -527,17 +527,17 @@ private struct GeneralPane: View {
             if cfg != nil { ClaudeUsageSection() }
 
             Section("Sessions") {
-                DisclosureGroup("Hidden agents") {
-                    ForEach(app.allAgentNames, id: \.self) { agent in
-                        Toggle(agent, isOn: Binding(
-                            get: { !app.hiddenAgents.contains(agent) },
-                            set: { app.setAgentHidden(agent, hidden: !$0) }))
-                    }
-                    Text("Turn off an agent to remove it from session pickers on this Mac.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
                 if cfg != nil {
+                    DisclosureGroup("Hidden agents") {
+                        ForEach(app.allAgentNames, id: \.self) { agent in
+                            Toggle(agent, isOn: Binding(
+                                get: { !app.hiddenAgents.contains(agent) },
+                                set: { app.setAgentExcluded(agent, hidden: !$0) }))
+                        }
+                        Text("Turn off an agent to hide it from session pickers on this core. At least one agent must stay visible.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Toggle("Sort sessions by last opened", isOn: Binding(
                         get: { cfg?.sortRecentFirst ?? false },
                         set: { app.setSortRecentFirst($0) }))
@@ -618,16 +618,35 @@ private struct GeneralPane: View {
 private struct HiddenModelsSheet: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @State private var catalog: OpenCodeModelCatalog?
+    @State private var catalogError: String?
+
+    private var showsOpenCode: Bool {
+        app.allAgentNames.contains(NewSessionForm.openCode) || !app.openCodeModelRows(discovered: []).isEmpty
+    }
 
     var body: some View {
-        let agents = app.modelSettingsAgents
         VStack(alignment: .trailing, spacing: 12) {
             Form {
-                ForEach(agents, id: \.self) { agent in
-                    ModelVisibilitySection(app: app, agent: agent, title: agent == NewSessionForm.openCode ? "OpenCode" : agent,
-                                           footer: "Model visibility is shared across projects on the connected computer.")
+                ForEach(app.allAgentNames.filter { $0 != NewSessionForm.openCode }, id: \.self) { agent in
+                    let rows = app.modelRows(for: agent)
+                    if !rows.isEmpty {
+                        Section(agent) {
+                            modelToggles(rows, agent: agent)
+                        }
+                    }
                 }
-                if agents.isEmpty {
+                if showsOpenCode {
+                    Section {
+                        openCodeCatalogStatus
+                        modelToggles(app.openCodeModelRows(discovered: catalog?.models ?? []),
+                                     agent: NewSessionForm.openCode)
+                    } header: {
+                        Text("OpenCode")
+                    } footer: {
+                        Text("Models are discovered across projects on this core. Hiding a model applies to all projects.")
+                    }
+                } else if app.allAgentNames.allSatisfy({ app.modelRows(for: $0).isEmpty }) {
                     Text("No model lists yet. They come from agent-usage.").foregroundStyle(.secondary)
                 }
             }
@@ -648,6 +667,49 @@ private struct HiddenModelsSheet: View {
         }
         .padding(20)
         .frame(width: 460)
+        .task(id: showsOpenCode) {
+            guard showsOpenCode else { return }
+            catalogError = nil
+            catalog = nil
+            do {
+                let result = try await app.openCodeModelCatalog()
+                if !Task.isCancelled { catalog = result }
+            } catch {
+                guard !Task.isCancelled else { return }
+                let message = error.localizedDescription
+                catalogError = message.hasPrefix("unknown method")
+                    ? "This core is too old to list OpenCode models across projects." : message
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var openCodeCatalogStatus: some View {
+        if let catalogError {
+            Text(catalogError).foregroundStyle(.secondary)
+        } else if let catalog {
+            switch catalog.status {
+            case .complete:
+                if catalog.models.isEmpty {
+                    Text("No OpenCode models were found across projects.").foregroundStyle(.secondary)
+                }
+            case .partial:
+                Text("OpenCode model discovery could not read every project.").foregroundStyle(.secondary)
+            case .unavailable:
+                Text("Could not discover OpenCode models in any project.").foregroundStyle(.secondary)
+            }
+        } else {
+            ProgressView("Finding OpenCode models…")
+                .controlSize(.small)
+        }
+    }
+
+    private func modelToggles(_ rows: [AppState.ModelRow], agent: String) -> some View {
+        ForEach(rows) { row in
+            Toggle(row.label, isOn: Binding(
+                get: { !row.hidden },
+                set: { app.setModelExcluded(agent: agent, model: row.id, hidden: !$0) }))
+        }
     }
 }
 

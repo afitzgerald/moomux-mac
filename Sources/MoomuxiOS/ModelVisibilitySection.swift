@@ -1,24 +1,19 @@
+import MoomuxKit
 import SwiftUI
 
-public struct ModelVisibilitySection: View {
-    private let app: AppState
-    private let agent: String
-    private let title: String?
-    private let footer: String
+struct ModelVisibilitySection: View {
+    let app: AppState
+    let agent: String
+    let computerName: String
     @State private var catalog: OpenCodeModelCatalog?
     @State private var discoveryError: String?
 
-    public init(app: AppState, agent: String, title: String? = nil, footer: String) {
-        self.app = app
-        self.agent = agent
-        self.title = title
-        self.footer = footer
-    }
+    private var isOpenCode: Bool { agent == NewSessionForm.openCode }
 
-    public var body: some View {
-        let rows = app.modelRows(for: agent, catalog: catalog?.models ?? [])
+    var body: some View {
+        let rows = isOpenCode ? app.openCodeModelRows(discovered: catalog?.models ?? []) : app.modelRows(for: agent)
         Section {
-            if agent == NewSessionForm.openCode {
+            if isOpenCode {
                 if let discoveryError {
                     Text(discoveryError).foregroundStyle(.secondary)
                 } else {
@@ -44,13 +39,11 @@ public struct ModelVisibilitySection: View {
                     set: { app.setModelExcluded(agent: agent, model: row.id, hidden: !$0) }))
                     .disabled(app.connection != .connected)
             }
-        } header: {
-            if let title { Text(title) }
         } footer: {
-            Text(footer)
+            Text("Model visibility is shared across projects on \(computerName).")
         }
         .task(id: app.connection == .connected) {
-            guard agent == NewSessionForm.openCode else { return }
+            guard isOpenCode else { return }
             guard app.connection == .connected else {
                 discoveryError = "Connect to the computer to list its OpenCode models."
                 return

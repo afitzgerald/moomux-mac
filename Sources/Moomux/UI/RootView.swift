@@ -77,12 +77,33 @@ enum Theme {
 
 struct RootView: View {
     @Environment(AppState.self) private var app
+    @State private var whatsNewWaitExpired = false
+    @State private var macNotes: [WhatsNew.Release] = []
+    @State private var coreNotes: [WhatsNew.Release] = []
 
-    private func showCoreWhatsNew() {
-        guard app.sheet == nil, let core = app.coreWhatsNew else { return }
-        let unseen = WhatsNew.takeUnseen(in: core.releases, current: core.version, key: WhatsNew.coreSeenKey)
-        if unseen.show {
-            app.sheet = .coreWhatsNew(WhatsNew.releases(after: unseen.seen, in: core.releases, current: core.version))
+    private func showWhatsNew() {
+        // An offline or slow core shouldn't hold back the Mac's bundled notes.
+        guard app.streamAnswered || whatsNewWaitExpired else { return }
+        let showingUpgrade = app.sheet == .whatsNew(history: false)
+        guard app.sheet == nil || showingUpgrade else { return }
+
+        if !showingUpgrade {
+            let unseen = WhatsNew.takeUnseen()
+            macNotes = unseen.show ? WhatsNew.releases(after: unseen.seen) : []
+            coreNotes = []
+        }
+        if let core = app.coreWhatsNew {
+            let unseen = WhatsNew.takeUnseen(in: core.releases, current: core.version, key: WhatsNew.coreSeenKey)
+            if unseen.show {
+                // If the first snapshot was late, add its notes to the sheet
+                // already on screen without changing the sheet's identity.
+                let releases = WhatsNew.releases(after: unseen.seen, in: core.releases, current: core.version)
+                let versions = Set(releases.map(\.version))
+                coreNotes = releases + coreNotes.filter { !versions.contains($0.version) }
+            }
+        }
+        if !showingUpgrade, !macNotes.isEmpty || !coreNotes.isEmpty {
+            app.sheet = .whatsNew(history: false)
         }
     }
 
@@ -221,21 +242,15 @@ struct RootView: View {
         }
         .task {
             app.start()
-            let unseen = WhatsNew.takeUnseen()
-            if unseen.show { app.sheet = .whatsNew(after: unseen.seen) }
+            showWhatsNew()
+            guard !app.streamAnswered else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            whatsNewWaitExpired = true
+            showWhatsNew()
         }
-        // The core's notes arrive on a snapshot, after the app's own sheet may
-        // already be up; a sheet in the way just means asking again once it closes.
-        .onChange(of: app.coreWhatsNew) { _, _ in showCoreWhatsNew() }
-        // Not at once: an item swapped in mid-dismissal repaints the sheet that
-        // is leaving with the new content, then presents again.
-        .onChange(of: app.sheet) { _, sheet in
-            guard sheet == nil else { return }
-            Task {
-                try? await Task.sleep(for: .milliseconds(600))
-                showCoreWhatsNew()
-            }
-        }
+        .onChange(of: app.streamAnswered) { _, _ in showWhatsNew() }
+        .onChange(of: app.coreWhatsNew) { _, _ in showWhatsNew() }
         // `hint` is what the last *session-less* action had to say, rendered
         // in whichever Info pane is showing, so it must not outlive the
         // selection. Per-session ones live in `sessionHints` and stay put.
@@ -254,7 +269,7 @@ struct RootView: View {
         }
         // Every modal hangs off the root, not off a row: the Session menu can
         // fire any of them with no row on screen at all.
-        .sheet(item: $app.sheet) { sheet in
+        .sheet(item: $app.sheet, onDismiss: showWhatsNew) { sheet in
             switch sheet {
             case .create:
                 NewSessionSheet()
@@ -289,10 +304,12 @@ struct RootView: View {
                 }
             case .settings:
                 SettingsSheet()
-            case let .whatsNew(after):
-                WhatsNewSheet(releases: WhatsNew.releases(after: after))
-            case let .coreWhatsNew(releases):
-                WhatsNewSheet(releases: releases, subject: "the core")
+            case let .whatsNew(history):
+                if history {
+                    WhatsNewSheet(releases: WhatsNew.releases, coreReleases: app.coreWhatsNew?.releases ?? [])
+                } else {
+                    WhatsNewSheet(releases: macNotes, coreReleases: coreNotes)
+                }
             case .acknowledgements:
                 AcknowledgementsSheet()
             }
@@ -446,14 +463,6 @@ private struct NewSessionSheet: View {
             // An empty `TextField` in a grouped Form draws no box at all, so a
             // blank field reads as a static label. A border is the whole fix.
             .textFieldStyle(.roundedBorder)
-            if app.agentNames.isEmpty {
-                Text(app.failedCreate == nil
-                     ? "Show an agent in Settings → General → Hidden agents to create a session."
-                     : "Close this sheet and show an agent in Settings → General → Hidden agents. "
-                       + "New Session will reopen your saved form.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
             // Its own line: beside the buttons at this width it truncated.
             if let error = form.promptProblem ?? error {
                 Text(error)

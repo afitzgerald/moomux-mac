@@ -430,6 +430,8 @@ public struct Config: Decodable, Equatable, Sendable {
     /// Agent → the model IDs its pickers leave out (`SetModelExcluded`).
     /// `"default"` is never among them.
     public var excludedModels: [String: [String]]
+    /// Agent types left out of pickers (`SetAgentExcluded`).
+    public var excludedAgents: [String]
     /// The agent the last non-spawned session was created with, which the
     /// core writes on every create. New Session starts on it.
     public var lastAgent: String
@@ -443,6 +445,7 @@ public struct Config: Decodable, Equatable, Sendable {
         case projects, folders, order, theme, appearance
         case lastAgent = "last_agent"
         case excludedModels = "excluded_models"
+        case excludedAgents = "excluded_agents"
         case autoTmux = "auto_tmux"
         case autoSubmitDefault = "auto_submit_default"
         case sortRecentFirst = "sort_recent_first"
@@ -461,6 +464,7 @@ public struct Config: Decodable, Equatable, Sendable {
         sortRecentFirst = try c.decodeIfPresent(Bool.self, forKey: .sortRecentFirst) ?? false
         noTerminalPane = try c.decodeIfPresent(Bool.self, forKey: .noTerminalPane) ?? false
         excludedModels = try c.decodeIfPresent([String: [String]].self, forKey: .excludedModels) ?? [:]
+        excludedAgents = try c.decodeIfPresent([String].self, forKey: .excludedAgents) ?? []
         lastAgent = try c.decodeIfPresent(String.self, forKey: .lastAgent) ?? ""
     }
 
@@ -1076,7 +1080,8 @@ public struct Usage: Decodable, Equatable, Sendable {
 
 // MARK: - OpenCode choices
 
-/// The connected core's project-free catalog for model visibility Settings.
+/// The connected core's project-wide inventory for Settings, separate from
+/// the launch choices for any one project.
 public struct OpenCodeModelCatalog: Decodable, Sendable {
     public enum Status: String, Decodable, Sendable {
         case complete, partial, unavailable
@@ -1521,7 +1526,8 @@ public enum Wire {
         assert(try! decoder.decode(Snapshot.self, from: Data(#"{"agents":null}"#.utf8)).agents == nil)
 
         let hidden = try! decoder.decode(Config.self, from: Data(
-            #"{"excluded_models":{"claude":["claude-haiku-4-5"]}}"#.utf8))
+            #"{"excluded_agents":["codex"],"excluded_models":{"claude":["claude-haiku-4-5"]}}"#.utf8))
+        assert(cfg.excludedAgents.isEmpty && hidden.excludedAgents == ["codex"])
         assert(hidden.excludedModels == ["claude": ["claude-haiku-4-5"]])
 
         // The served palettes. `needs_input` is snake_case on the wire, the

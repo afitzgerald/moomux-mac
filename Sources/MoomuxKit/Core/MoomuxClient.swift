@@ -229,8 +229,8 @@ public final class MoomuxClient: Sendable {
             case session, sessions, cfg, agents, opencode, themes, hint, ok, dirty, unpushed, files, commits, path, data
             case patch, truncated, base, commit, uncommitted, attach, ghostty, pairing
             case screens
-            case openCodeCatalog = "opencode_catalog"
             case projectEmoji = "project_emoji"
+            case openCodeCatalog = "opencode_catalog"
         }
     }
 
@@ -716,6 +716,11 @@ public final class MoomuxClient: Sendable {
         try call("SetModelExcluded", Args(agent: agent, model: model, on: on))
     }
 
+    /// `on` hides `agent` from pickers on this core.
+    public func setAgentExcluded(agent: String, on: Bool) throws {
+        try call("SetAgentExcluded", Args(agent: agent, on: on))
+    }
+
     // MARK: - Status stream
 
     /// Yields a snapshot per tick until the connection drops, then finishes
@@ -890,12 +895,12 @@ public final class MoomuxClient: Sendable {
             check(o.models == ["a/m"] && o.defaultModel == "a/m" && o.variants["a/m"] == ["high"])
             check(o.agents.map(\.id) == ["build", "plan"] && o.agents[1].model == "a/m")
         }
-        expect(#"{"method":"Themes"}"#) { check(try client.themes().isEmpty) }
         expect(#"{"method":"OpenCodeModelCatalog"}"#,
-               answer: #"{"result":{"opencode_catalog":{"models":["a/m","b/m"],"status":"partial"}}}"#) {
+               answer: #"{"result":{"opencode_catalog":{"models":["a/m"],"status":"partial"}}}"#) {
             let catalog = try client.openCodeModelCatalog()
-            assert(catalog.models == ["a/m", "b/m"] && catalog.status == .partial)
+            assert(catalog.models == ["a/m"] && catalog.status == .partial)
         }
+        expect(#"{"method":"Themes"}"#) { check(try client.themes().isEmpty) }
         expect(#"{"method":"Sessions"}"#,
                answer: #"{"result":{"sessions":[{"id":"p:a","name":"a","project":"p"}]}}"#) {
             check(try client.sessions().map(\.id) == ["p:a"])
@@ -1044,6 +1049,9 @@ public final class MoomuxClient: Sendable {
         expect(#"{"args":{"on":false},"method":"SetTerminalPane"}"#) { try client.setTerminalPane(false) }
         expect(#"{"args":{"agent":"claude","model":"claude-haiku-4-5","on":false},"method":"SetModelExcluded"}"#) {
             try client.setModelExcluded(agent: "claude", model: "claude-haiku-4-5", on: false)
+        }
+        expect(#"{"args":{"agent":"codex","on":false},"method":"SetAgentExcluded"}"#) {
+            try client.setAgentExcluded(agent: "codex", on: false)
         }
 
         // MARK: Failures
