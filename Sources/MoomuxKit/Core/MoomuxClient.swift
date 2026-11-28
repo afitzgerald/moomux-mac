@@ -179,6 +179,7 @@ public final class MoomuxClient: Sendable {
         var cfg: Config?
         var agents: [AgentOption]?
         var opencode: OpenCodeOptions?
+        var openCodeCatalog: OpenCodeModelCatalog?
         var themes: [ThemePalette]?
         /// Project name → the glyph to draw: the project's own `emoji` when it
         /// set one, and `config.ProjectEmojiPalette`'s deterministic pick when
@@ -228,6 +229,7 @@ public final class MoomuxClient: Sendable {
             case session, sessions, cfg, agents, opencode, themes, hint, ok, dirty, unpushed, files, commits, path, data
             case patch, truncated, base, commit, uncommitted, attach, ghostty, pairing
             case screens
+            case openCodeCatalog = "opencode_catalog"
             case projectEmoji = "project_emoji"
         }
     }
@@ -317,6 +319,11 @@ public final class MoomuxClient: Sendable {
     /// caller to treat as "unavailable", not as an empty list.
     public func openCodeOptions(project: String) throws -> OpenCodeOptions {
         try call("OpenCodeOptions", Args(project: project)).opencode ?? OpenCodeOptions()
+    }
+
+    public func openCodeModelCatalog() throws -> OpenCodeModelCatalog {
+        guard let catalog = try call("OpenCodeModelCatalog").openCodeCatalog else { throw Failure.emptyResponse }
+        return catalog
     }
 
     /// The core's color palettes — the agent-state colors this app renders
@@ -884,6 +891,11 @@ public final class MoomuxClient: Sendable {
             check(o.agents.map(\.id) == ["build", "plan"] && o.agents[1].model == "a/m")
         }
         expect(#"{"method":"Themes"}"#) { check(try client.themes().isEmpty) }
+        expect(#"{"method":"OpenCodeModelCatalog"}"#,
+               answer: #"{"result":{"opencode_catalog":{"models":["a/m","b/m"],"status":"partial"}}}"#) {
+            let catalog = try client.openCodeModelCatalog()
+            assert(catalog.models == ["a/m", "b/m"] && catalog.status == .partial)
+        }
         expect(#"{"method":"Sessions"}"#,
                answer: #"{"result":{"sessions":[{"id":"p:a","name":"a","project":"p"}]}}"#) {
             check(try client.sessions().map(\.id) == ["p:a"])

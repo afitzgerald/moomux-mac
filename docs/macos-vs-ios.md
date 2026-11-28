@@ -69,11 +69,10 @@ for d in Sources/Moomux Sources/MoomuxiOS Sources/MoomuxKit; do printf '%s ' $d;
 6-inch screen has no "at once". The phone uses the grid's `Capture` call only as a liveness probe
 (D28).
 
-**D3. No Settings and no project management on the phone.** Adding a project, and every flag in
-`config.toml`, is a desk task, and the core applies those flags to the phone anyway (D47). The
-phone's ⋯ menu carries only its own per-device choices (§J). With no projects at all, the list
-says so and points at the Mac's Settings → Projects, and + stays disabled, rather than opening a
-sheet with nothing to pick.
+**D3. Settings, but no project management, on the phone.** The session list’s ⋯ menu opens
+Settings for picker visibility, new-session defaults, usage setup and phone preferences (D47).
+Projects are still managed on the Mac. With no projects at all, the list points at the Mac's
+Settings → Projects, and + stays disabled.
 
 **D4. No menu bar extra, no Dock, and no commands of its own on the phone.** A hardware keyboard
 reaches the pane (the same `paneKeybinds`), but the app defines no shortcuts.
@@ -817,7 +816,7 @@ exits.** Both build on `NewSessionForm` and the core's `AgentOptions`.
   first project put every session there unless you remembered to change it.
 - **Closing.** Both close on Create and report progress through `busy`.
 - **Focus after create.** Both go to the new session while `autoFocusNewSession` is on (§J):
-  Settings → General on the Mac, the ⋯ menu on the phone. It defaults to on, and each device
+  Settings → General on the Mac, Settings → New Sessions on the phone. It defaults to on, and each device
   keeps its own answer. The phone also requires the user to still be on the list
   (`focus: { path.isEmpty }`), because a create takes tens of seconds and a jump would detach
   whatever pane they are typing in.
@@ -876,7 +875,7 @@ exits.** Both build on `NewSessionForm` and the core's `AgentOptions`.
 
 **D47. Two kinds of setting, and only one is shared.**
 - **Shared (`config.toml`).** Everything in `config.toml` lives on the core, so both apps see the
-  same value, and the Mac is the only place to edit it.
+  same value. The phone can edit model visibility and selected new-session defaults.
 - **Per device (`UserDefaults.standard`).** Everything else is in each app's own domain, and
   nothing carries it across.
 
@@ -889,20 +888,21 @@ rg -n 'NSUbiquitousKeyValueStore' Sources                             # nothing:
 |---|---|---|---|
 | projects, skip-permissions, base branch, branch prefix, emoji | core | ✅ Settings → Projects | applies, not editable |
 | last agent (`last_agent`) | core | written by every create, presets New Session | the same |
-| hidden models (`excluded_models`) | core | ✅ Settings → General → Hidden models; pick a project to list OpenCode models | applies to the pickers, including OpenCode, not editable |
-| hidden agent types (`hiddenAgents`) | device | ✅ Settings → General → Hidden agents; applies to session pickers | no control |
-| sort by last opened, send first prompt by default, terminal pane in new sessions | core | ✅ Settings → General | applies, not editable |
+| hidden models (`excluded_models`) | core | ✅ Settings → General → Hidden models | ✅ Settings → Agents & Models, also from Usage |
+| hidden agent types (`hiddenAgents`) | device | ✅ Settings → General → Hidden agents | ✅ Settings → Agents & Models, also from Usage |
+| send first prompt by default, terminal pane in new sessions | core | ✅ Settings → General | ✅ Settings → New Sessions |
+| sort by last opened | core | ✅ Settings → General | applies, not editable |
 | theme | core | ✅ Settings → Appearance | theme colours apply to the rows |
 | project collapsed, folder collapsed | core | ✅ | ✅ (both toggle the same flag) |
 | group by folder (`folderFirst`) | device | ✅ toolbar, ⇧⌘F | ✅ ⋯ menu |
 | folder-subheader folding (`folderProjectCollapsed`) | device | ✅ | ✅ |
 | project subheaders in folders (`showFolderProjects`) | device | ✅ Settings → Appearance | ✅ ⋯ menu |
-| open PRs in MergeRight (`mergeRightLinks`) | device | ✅ Settings → General | ✅ ⋯ menu |
-| select a new session when created (`autoFocusNewSession`) | device | ✅ Settings → General | ✅ ⋯ menu (D45) |
+| open PRs in MergeRight (`mergeRightLinks`) | device | ✅ Settings → General | ✅ Settings → This iPhone |
+| select a new session when created (`autoFocusNewSession`) | device | ✅ Settings → General | ✅ Settings → New Sessions (D45) |
 | diff tool (`diffTool`) | device | ✅ | n/a (no `Process`) |
 | sidebar font (`listFontFamily`, `listFontSize`) | device | ✅ Settings → Appearance | n/a |
 | sidebar on the right (`sidebarOnRight`) | device | ✅ Settings → Appearance | n/a (no side-by-side list) |
-| project emoji in the list (`showProjectEmoji`) | device | ✅ Settings → Appearance | ✅ ⋯ menu |
+| project emoji in the list (`showProjectEmoji`) | device | ✅ Settings → Appearance | ✅ Settings → This iPhone |
 | project emoji in the menu bar (`showMenuBarEmoji`) | device | ✅ Settings → Appearance | n/a (no menu bar) |
 | terminal size (`terminalFontSize`) | device | n/a (D30) | ✅ pane ⋯ menu, and pinch |
 | key-bar snippets (`snippets`) | device | n/a (no key bar, D54) | ✅ key bar → Edit Snippets… |
@@ -911,6 +911,10 @@ rg -n 'NSUbiquitousKeyValueStore' Sources                             # nothing:
 
 The practical consequence: turning MergeRight links or folder grouping on at the desk does
 nothing on the phone. That is harmless while each one has a control on both sides.
+
+Both Settings screens use the project-free `OpenCodeModelCatalog` from the connected core. Saved
+exclusions can be undone even if discovery doesn’t find the model or the core is too old to serve
+the catalog. New Session still uses `OpenCodeOptions` for its selected project.
 
 A project header with no emoji (none set, or `showProjectEmoji` off) drops its icon column on
 both apps, so its name moves left and its sessions' dots sit under the name rather than under an
@@ -1014,7 +1018,8 @@ These look like they could differ. Here is why they do not:
   narrow, the same call the TUI makes in its footer. No `usage` key — no agent-usage on the core's
   Mac, or an older core — draws nothing on either. The Mac's Settings → General has a "Claude
   usage" section that says why, from the snapshot's `usage_setup`, with the install command; the
-  phone has none yet (see drift).
+  phone shows the same advice in Usage Settings, reachable from Settings even without a badge,
+  or directly from the usage sheet.
 - **A failed call never reads as empty.** The phone's "No sessions" waits for `.connected`, not
   merely "not down".
 
@@ -1035,8 +1040,6 @@ Not questions, just things out of step. Fix them and remove them from here.
 1. **Background refresh has not been watched working.** It builds and registers, and `pollOnce`
    shares the foreground's `apply`, but a refresh only fires when iOS decides. In the simulator,
    the debugger's `_simulateLaunchForTaskWithIdentifier:` is the way to force one.
-2. **The phone has no "Claude usage" setup row.** The Mac's Settings explains a missing usage
-   (`UsageSetup.advice`, in the Kit); the phone's ⋯ menu should show the same lines.
 3. **The phone does not draw empty folders.** The Mac's folder-first sidebar adds a header for a
    folder nothing is filed in (`Layout.withEmptyFolders`), so it can be renamed or deleted. The
    phone's list does not, so such a folder can only be removed from the Mac.

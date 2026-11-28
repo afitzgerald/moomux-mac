@@ -618,42 +618,16 @@ private struct GeneralPane: View {
 private struct HiddenModelsSheet: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedProject = ""
-
-    private var projects: [String] { app.config?.orderedProjectNames ?? [] }
-    private var project: String {
-        projects.contains(selectedProject) ? selectedProject : (projects.first ?? "")
-    }
-    private var supportsOpenCode: Bool { app.allAgentNames.contains(NewSessionForm.openCode) }
-    private var openCodeProject: String { supportsOpenCode ? project : "" }
 
     var body: some View {
-        let otherOpenCodeModels = app.otherHiddenOpenCodeModels(project: openCodeProject)
+        let agents = app.modelSettingsAgents
         VStack(alignment: .trailing, spacing: 12) {
             Form {
-                ForEach(app.allAgentNames.filter { $0 != NewSessionForm.openCode }, id: \.self) { agent in
-                    let rows = app.modelRows(for: agent)
-                    if !rows.isEmpty {
-                        Section(agent) {
-                            modelToggles(rows, agent: agent)
-                        }
-                    }
+                ForEach(agents, id: \.self) { agent in
+                    ModelVisibilitySection(app: app, agent: agent, title: agent == NewSessionForm.openCode ? "OpenCode" : agent,
+                                           footer: "Model visibility is shared across projects on the connected computer.")
                 }
-                if supportsOpenCode || !otherOpenCodeModels.isEmpty {
-                    Section {
-                        if supportsOpenCode {
-                            openCodeModels(app.modelRows(for: NewSessionForm.openCode, project: project))
-                        }
-                        if !otherOpenCodeModels.isEmpty {
-                            Text("Other hidden OpenCode models").foregroundStyle(.secondary)
-                            modelToggles(otherOpenCodeModels, agent: NewSessionForm.openCode)
-                        }
-                    } header: {
-                        Text("OpenCode")
-                    } footer: {
-                        Text("The project determines which models are listed. Hiding a model applies across projects.")
-                    }
-                } else if app.allAgentNames.allSatisfy({ app.modelRows(for: $0).isEmpty }) {
+                if agents.isEmpty {
                     Text("No model lists yet. They come from agent-usage.").foregroundStyle(.secondary)
                 }
             }
@@ -674,39 +648,6 @@ private struct HiddenModelsSheet: View {
         }
         .padding(20)
         .frame(width: 460)
-        .task(id: openCodeProject) { await app.loadOpenCodeOptions(project: openCodeProject) }
-    }
-
-    @ViewBuilder
-    private func openCodeModels(_ rows: [AppState.ModelRow]) -> some View {
-        if project.isEmpty {
-            Text("Add a project to list OpenCode models.").foregroundStyle(.secondary)
-        } else {
-            Picker("Project", selection: Binding(get: { project }, set: { selectedProject = $0 })) {
-                ForEach(projects, id: \.self) { Text($0).tag($0) }
-            }
-            switch app.openCodeLoads[project] {
-            case .loaded:
-                if rows.isEmpty {
-                    Text("No OpenCode models available for this project.").foregroundStyle(.secondary)
-                } else {
-                    modelToggles(rows, agent: NewSessionForm.openCode)
-                }
-            case .unavailable(let message):
-                Text(message).foregroundStyle(.secondary)
-            case .loading, nil:
-                ProgressView("Finding OpenCode models…")
-                    .controlSize(.small)
-            }
-        }
-    }
-
-    private func modelToggles(_ rows: [AppState.ModelRow], agent: String) -> some View {
-        ForEach(rows) { row in
-            Toggle(row.label, isOn: Binding(
-                get: { !row.hidden },
-                set: { app.setModelExcluded(agent: agent, model: row.id, hidden: !$0) }))
-        }
     }
 }
 

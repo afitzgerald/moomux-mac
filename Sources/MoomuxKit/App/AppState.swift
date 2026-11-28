@@ -1355,6 +1355,10 @@ public final class AppState {
         }
     }
 
+    public func openCodeModelCatalog() async throws -> OpenCodeModelCatalog {
+        try await withoutBlockingTheUI { [client] in try client.openCodeModelCatalog() }
+    }
+
     /// One row of Settings' Hidden models list.
     public struct ModelRow: Identifiable, Hashable, Sendable {
         public var id: String
@@ -1362,31 +1366,29 @@ public final class AppState {
         public var hidden: Bool
     }
 
-    /// Every named model for this agent, including the ones hidden in pickers.
-    public func modelRows(for agent: String, project: String = "") -> [ModelRow] {
+    /// Every named model for this agent, plus any OpenCode exclusions that can still be restored.
+    public func modelRows(for agent: String, catalog: [String] = []) -> [ModelRow] {
         let hidden = Set(config?.excludedModels[agent] ?? [])
-        return allModels(for: agent, project: project).filter { $0 != NewSessionForm.defaultChoice }.map {
+        let models = agent == NewSessionForm.openCode
+            ? Set(catalog).union(hidden).sorted(by: Self.openCodeModelOrder)
+            : option(agent)?.models ?? []
+        return models.filter { $0 != NewSessionForm.defaultChoice }.map {
             ModelRow(id: $0, label: modelLabel($0, agent: agent), hidden: hidden.contains($0))
         }
     }
 
-    /// A global exclusion remains editable even when no project lists its model.
-    public func otherHiddenOpenCodeModels(project: String) -> [ModelRow] {
-        let agent = NewSessionForm.openCode
-        let listed = openCodeOptions(for: project)?.models ?? []
-        return hiddenOpenCodeIDs.subtracting(listed).sorted(by: Self.openCodeModelOrder).map {
-            ModelRow(id: $0, label: modelLabel($0, agent: agent), hidden: true)
-        }
-    }
-
-    private var hiddenOpenCodeIDs: Set<String> {
-        Set(config?.excludedModels[NewSessionForm.openCode] ?? []).subtracting([NewSessionForm.defaultChoice])
-    }
-
     public var hiddenModelCount: Int {
-        hiddenOpenCodeIDs.count
-            + allAgentNames.filter { $0 != NewSessionForm.openCode }
-                .flatMap { modelRows(for: $0) }.filter(\.hidden).count
+        Set(allAgentNames + [NewSessionForm.openCode])
+            .flatMap { modelRows(for: $0) }.filter(\.hidden).count
+    }
+
+    public var modelSettingsAgents: [String] {
+        let openCode = NewSessionForm.openCode
+        var agents = allAgentNames.filter { $0 != openCode && !modelRows(for: $0).isEmpty }
+        if allAgentNames.contains(openCode) || !modelRows(for: openCode).isEmpty {
+            agents.append(openCode)
+        }
+        return agents
     }
 
     public func setModelExcluded(agent: String, model: String, hidden: Bool) {
@@ -2035,15 +2037,15 @@ public final class AppState {
             app.openCodeLoads["q"] = .loaded(OpenCodeOptions(models: ["a/gpt-6.2", "a/gpt-6.10", "a/gpt-5.6"]))
             let descendingModels = ["a/gpt-6.10", "a/gpt-6.2", "a/gpt-5.6"]
             assert(app.models(for: "opencode", project: "q") == ["default"] + descendingModels)
-            assert(app.modelRows(for: "opencode", project: "q").map(\.id) == descendingModels)
+            assert(app.modelRows(for: "opencode", catalog: descendingModels).map(\.id) == descendingModels)
             app.config = try! Wire.decoder.decode(Config.self, from: Data(
                 #"{"excluded_models":{"opencode":["a/fast"]}}"#.utf8))
             assert(app.models(for: "opencode", project: "p") == ["default", "a/deep"])
-            assert(app.modelRows(for: "opencode", project: "p").map(\.hidden) == [true, false])
-            assert(app.modelRows(for: "opencode", project: "q").allSatisfy { !$0.hidden } && app.hiddenModelCount == 1)
-            assert(app.otherHiddenOpenCodeModels(project: "p").isEmpty, "do not duplicate a catalog row")
-            assert(app.otherHiddenOpenCodeModels(project: "q").map(\.id) == ["a/fast"])
-            assert(app.otherHiddenOpenCodeModels(project: "").map(\.id) == ["a/fast"], "editable without a project")
+            let rows = app.modelRows(for: "opencode", catalog: ["a/fast", "a/deep", "a/deep", "default"])
+            assert(rows.map(\.id) == ["a/fast", "a/deep"] && rows.map(\.hidden) == [true, false])
+            assert(app.modelRows(for: "opencode", catalog: ["a/deep"]) == rows, "keep exclusions absent from discovery")
+            assert(app.hiddenModelCount == 1)
+            assert(app.modelRows(for: "opencode").map(\.id) == ["a/fast"], "editable without discovery")
             app.config = nil
             var oc = NewSessionForm()
             oc.project = "p"

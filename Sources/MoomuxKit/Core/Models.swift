@@ -1076,6 +1076,16 @@ public struct Usage: Decodable, Equatable, Sendable {
 
 // MARK: - OpenCode choices
 
+/// The connected core's project-free catalog for model visibility Settings.
+public struct OpenCodeModelCatalog: Decodable, Sendable {
+    public enum Status: String, Decodable, Sendable {
+        case complete, partial, unavailable
+    }
+
+    public let models: [String]
+    public let status: Status
+}
+
 /// `config.OpenCodeOptions` — what one project offers a new OpenCode session:
 /// its enabled models, per-model reasoning variants, and the visible primary
 /// agents. Served per project by `OpenCodeOptions` (core PR #389), because
