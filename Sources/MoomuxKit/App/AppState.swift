@@ -815,7 +815,6 @@ public final class AppState {
     public init(client: MoomuxClient = MoomuxClient(), defaults: UserDefaults = .standard) {
         self.client = client
         self.defaults = defaults
-        self.hiddenAgents = Set(defaults.stringArray(forKey: Self.hiddenAgentsKey) ?? [])
     }
 
     // MARK: Derived
@@ -1252,18 +1251,20 @@ public final class AppState {
     }
 
     public var agentNames: [String] {
-        allAgentNames.filter { !hiddenAgents.contains($0) }
+        let names = allAgentNames
+        let hidden = hiddenAgents
+        let visible = names.filter { !hidden.contains($0) }
+        // Match the TUI if a hand-edited config hides every agent.
+        return visible.isEmpty ? Array(names.prefix(1)) : visible
     }
 
-    public private(set) var hiddenAgents: Set<String> {
-        didSet { defaults.set(hiddenAgents.sorted(), forKey: Self.hiddenAgentsKey) }
-    }
+    public var hiddenAgents: Set<String> { Set(config?.excludedAgents ?? []) }
 
-    private static let hiddenAgentsKey = "hiddenAgents"
-
-    public func setAgentHidden(_ agent: String, hidden: Bool) {
-        if hidden { hiddenAgents.insert(agent) }
-        else { hiddenAgents.remove(agent) }
+    public func setAgentExcluded(_ agent: String, hidden: Bool) {
+        mutate("Save setting", showsProgress: false) {
+            try $0.setAgentExcluded(agent: agent, on: hidden)
+            return nil
+        }
     }
 
     private func option(_ agent: String) -> AgentOption? {
@@ -1363,20 +1364,25 @@ public final class AppState {
     }
 
     /// Every named model for this agent, including the ones hidden in pickers.
-    public func modelRows(for agent: String, project: String = "") -> [ModelRow] {
+    public func modelRows(for agent: String) -> [ModelRow] {
         let hidden = Set(config?.excludedModels[agent] ?? [])
-        return allModels(for: agent, project: project).filter { $0 != NewSessionForm.defaultChoice }.map {
+        return (option(agent)?.models ?? []).filter { $0 != NewSessionForm.defaultChoice }.map {
             ModelRow(id: $0, label: modelLabel($0, agent: agent), hidden: hidden.contains($0))
         }
     }
 
-    /// A global exclusion remains editable even when no project lists its model.
-    public func otherHiddenOpenCodeModels(project: String) -> [ModelRow] {
+    public func openCodeModelCatalog() async throws -> OpenCodeModelCatalog {
+        try await withoutBlockingTheUI { [client] in try client.openCodeModelCatalog() }
+    }
+
+    /// Saved exclusions remain editable even when discovery can't find them.
+    public func openCodeModelRows(discovered: [String]) -> [ModelRow] {
         let agent = NewSessionForm.openCode
-        let listed = openCodeOptions(for: project)?.models ?? []
-        return hiddenOpenCodeIDs.subtracting(listed).sorted(by: Self.openCodeModelOrder).map {
-            ModelRow(id: $0, label: modelLabel($0, agent: agent), hidden: true)
-        }
+        let hidden = hiddenOpenCodeIDs
+        return hidden.union(discovered).subtracting([NewSessionForm.defaultChoice])
+            .sorted(by: Self.openCodeModelOrder).map {
+                ModelRow(id: $0, label: modelLabel($0, agent: agent), hidden: hidden.contains($0))
+            }
     }
 
     private var hiddenOpenCodeIDs: Set<String> {
@@ -1416,9 +1422,7 @@ public final class AppState {
     /// the saved prompt draft.
     public func openNewSessionForm(project: String) -> (NewSessionForm, error: String?) {
         if let failed = failedCreate {
-            // The sheet has to close before Settings can show an agent again.
-            // Keep the original form for the next open in that case.
-            if !agentNames.isEmpty { failedCreate = nil }
+            failedCreate = nil
             var form = failed.form
             if !agentNames.contains(form.agent) { presetAgent(in: &form) }
             return (form, failed.error)
@@ -2035,15 +2039,14 @@ public final class AppState {
             app.openCodeLoads["q"] = .loaded(OpenCodeOptions(models: ["a/gpt-6.2", "a/gpt-6.10", "a/gpt-5.6"]))
             let descendingModels = ["a/gpt-6.10", "a/gpt-6.2", "a/gpt-5.6"]
             assert(app.models(for: "opencode", project: "q") == ["default"] + descendingModels)
-            assert(app.modelRows(for: "opencode", project: "q").map(\.id) == descendingModels)
             app.config = try! Wire.decoder.decode(Config.self, from: Data(
-                #"{"excluded_models":{"opencode":["a/fast"]}}"#.utf8))
+                #"{"excluded_models":{"opencode":["a/fast","a/retired"]}}"#.utf8))
             assert(app.models(for: "opencode", project: "p") == ["default", "a/deep"])
-            assert(app.modelRows(for: "opencode", project: "p").map(\.hidden) == [true, false])
-            assert(app.modelRows(for: "opencode", project: "q").allSatisfy { !$0.hidden } && app.hiddenModelCount == 1)
-            assert(app.otherHiddenOpenCodeModels(project: "p").isEmpty, "do not duplicate a catalog row")
-            assert(app.otherHiddenOpenCodeModels(project: "q").map(\.id) == ["a/fast"])
-            assert(app.otherHiddenOpenCodeModels(project: "").map(\.id) == ["a/fast"], "editable without a project")
+            let catalogRows = app.openCodeModelRows(discovered: ["a/fast", "a/deep"] + descendingModels)
+            assert(catalogRows.map(\.id) == ["a/retired"] + descendingModels + ["a/fast", "a/deep"])
+            assert(catalogRows.filter(\.hidden).map(\.id) == ["a/retired", "a/fast"] && app.hiddenModelCount == 2)
+            assert(app.openCodeModelRows(discovered: []).map(\.id) == ["a/retired", "a/fast"],
+                   "saved exclusions are editable even without discovery")
             app.config = nil
             var oc = NewSessionForm()
             oc.project = "p"
@@ -2075,25 +2078,21 @@ public final class AppState {
             var preset = app.newSessionForm(project: "p")
             assert(preset.agent == "codex", "last_agent, not the project's stale agent")
             assert(preset.model == "default" && preset.thinking == "default")
-            app.setAgentHidden("codex", hidden: true)
+            app.config?.excludedAgents = ["codex"]
             assert(app.agentNames == ["claude", "opencode"] && app.allAgentNames.contains("codex"))
             assert(app.newSessionForm(project: "p").agent == "claude", "skip the hidden last agent")
-            assert(AppState(defaults: defaults).hiddenAgents == ["codex"])
-            app.setAgentHidden("claude", hidden: true)
-            app.setAgentHidden("opencode", hidden: true)
-            assert(app.agentNames.isEmpty && !app.newSessionForm(project: "p").canCreate)
+            app.config?.excludedAgents = ["claude", "codex", "opencode"]
+            assert(app.agentNames == ["claude"] && app.newSessionForm(project: "p").canCreate,
+                   "a hand-edited config must still leave New Session usable")
             var failed = preset
             failed.existingBranch = "work"
             failed.ticket = "T-123"
             failed.prompt = "Continue the work"
             app.failedCreate = FailedCreate(form: failed, error: "Create refused")
-            let blocked = app.openNewSessionForm(project: "p")
-            assert(!blocked.0.canCreate && blocked.error == "Create refused")
-            assert(app.failedCreate?.form == failed, "keep the retry while the user returns to Settings")
-            app.setAgentHidden("codex", hidden: false)
-            let recovered = app.openNewSessionForm(project: "p")
-            assert(recovered.0 == failed && recovered.error == "Create refused" && app.failedCreate == nil)
-            for agent in app.allAgentNames { app.setAgentHidden(agent, hidden: false) }
+            let retry = app.openNewSessionForm(project: "p")
+            assert(retry.0.agent == "claude" && retry.0.prompt == failed.prompt && retry.0.ticket == failed.ticket)
+            assert(retry.error == "Create refused" && app.failedCreate == nil)
+            app.config?.excludedAgents = []
             preset.project = ""
             app.applyProject(to: &preset)
             assert(preset.agent == "codex")
@@ -3522,6 +3521,14 @@ extension AppState {
         assert(settings.busy == nil, "model toggles must not change the toolbar")
         saveReply.signal()
         assert(FakeCore.spin { settings.config?.excludedModels["claude"] == ["haiku-4"] })
+
+        modelSave.on("SetAgentExcluded") {
+            try? $0.write(Data(#"{"err":"at least one agent must stay visible"}"#.utf8))
+        }
+        settings.setAgentExcluded("claude", hidden: true)
+        assert(FakeCore.spin { settings.actionError == "Save setting failed: at least one agent must stay visible" })
+        assert(settings.hiddenAgents.isEmpty && settings.agentNames == ["claude"])
+        assert(modelSave.log.contains(#"{"args":{"agent":"claude","on":true},"method":"SetAgentExcluded"}"#))
 
         // MARK: Create
 
