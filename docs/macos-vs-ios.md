@@ -888,9 +888,9 @@ rg -n 'NSUbiquitousKeyValueStore' Sources                             # nothing:
 | Setting | Where it lives | Mac | iPhone |
 |---|---|---|---|
 | projects, skip-permissions, base branch, branch prefix, emoji | core | ✅ Settings → Projects | applies, not editable |
-| last agent (`last_agent`) | core | written by every create, presets New Session | the same |
-| hidden models (`excluded_models`) | core | ✅ Settings → General → Hidden models; pick a project to list OpenCode models | applies to the pickers, including OpenCode, not editable |
-| hidden agent types (`hiddenAgents`) | device | ✅ Settings → General → Hidden agents; applies to session pickers | no control |
+| last agent (`last_agent`) | core | written by every create, presets New Session when visible | the same |
+| hidden models (`excluded_models`) | core | ✅ Settings → General → Hidden models; OpenCode models discovered across all projects on the core | applies to the pickers, including OpenCode, not editable |
+| hidden agent types (`excluded_agents`) | core | ✅ Settings → General → Hidden agents; existing sessions can keep their agent | applies to New Session, not editable |
 | sort by last opened, send first prompt by default, terminal pane in new sessions | core | ✅ Settings → General | applies, not editable |
 | theme | core | ✅ Settings → Appearance | theme colours apply to the rows |
 | project collapsed, folder collapsed | core | ✅ | ✅ (both toggle the same flag) |

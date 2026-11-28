@@ -179,6 +179,7 @@ public final class MoomuxClient: Sendable {
         var cfg: Config?
         var agents: [AgentOption]?
         var opencode: OpenCodeOptions?
+        var openCodeCatalog: OpenCodeModelCatalog?
         var themes: [ThemePalette]?
         /// Project name → the glyph to draw: the project's own `emoji` when it
         /// set one, and `config.ProjectEmojiPalette`'s deterministic pick when
@@ -229,6 +230,7 @@ public final class MoomuxClient: Sendable {
             case patch, truncated, base, commit, uncommitted, attach, ghostty, pairing
             case screens
             case projectEmoji = "project_emoji"
+            case openCodeCatalog = "opencode_catalog"
         }
     }
 
@@ -317,6 +319,11 @@ public final class MoomuxClient: Sendable {
     /// caller to treat as "unavailable", not as an empty list.
     public func openCodeOptions(project: String) throws -> OpenCodeOptions {
         try call("OpenCodeOptions", Args(project: project)).opencode ?? OpenCodeOptions()
+    }
+
+    public func openCodeModelCatalog() throws -> OpenCodeModelCatalog {
+        guard let catalog = try call("OpenCodeModelCatalog").openCodeCatalog else { throw Failure.emptyResponse }
+        return catalog
     }
 
     /// The core's color palettes — the agent-state colors this app renders
@@ -709,6 +716,11 @@ public final class MoomuxClient: Sendable {
         try call("SetModelExcluded", Args(agent: agent, model: model, on: on))
     }
 
+    /// `on` hides `agent` from pickers on this core.
+    public func setAgentExcluded(agent: String, on: Bool) throws {
+        try call("SetAgentExcluded", Args(agent: agent, on: on))
+    }
+
     // MARK: - Status stream
 
     /// Yields a snapshot per tick until the connection drops, then finishes
@@ -883,6 +895,11 @@ public final class MoomuxClient: Sendable {
             check(o.models == ["a/m"] && o.defaultModel == "a/m" && o.variants["a/m"] == ["high"])
             check(o.agents.map(\.id) == ["build", "plan"] && o.agents[1].model == "a/m")
         }
+        expect(#"{"method":"OpenCodeModelCatalog"}"#,
+               answer: #"{"result":{"opencode_catalog":{"models":["a/m"],"status":"partial"}}}"#) {
+            let catalog = try client.openCodeModelCatalog()
+            assert(catalog.models == ["a/m"] && catalog.status == .partial)
+        }
         expect(#"{"method":"Themes"}"#) { check(try client.themes().isEmpty) }
         expect(#"{"method":"Sessions"}"#,
                answer: #"{"result":{"sessions":[{"id":"p:a","name":"a","project":"p"}]}}"#) {
@@ -1032,6 +1049,9 @@ public final class MoomuxClient: Sendable {
         expect(#"{"args":{"on":false},"method":"SetTerminalPane"}"#) { try client.setTerminalPane(false) }
         expect(#"{"args":{"agent":"claude","model":"claude-haiku-4-5","on":false},"method":"SetModelExcluded"}"#) {
             try client.setModelExcluded(agent: "claude", model: "claude-haiku-4-5", on: false)
+        }
+        expect(#"{"args":{"agent":"codex","on":false},"method":"SetAgentExcluded"}"#) {
+            try client.setAgentExcluded(agent: "codex", on: false)
         }
 
         // MARK: Failures

@@ -446,14 +446,6 @@ private struct NewSessionSheet: View {
             // An empty `TextField` in a grouped Form draws no box at all, so a
             // blank field reads as a static label. A border is the whole fix.
             .textFieldStyle(.roundedBorder)
-            if app.agentNames.isEmpty {
-                Text(app.failedCreate == nil
-                     ? "Show an agent in Settings → General → Hidden agents to create a session."
-                     : "Close this sheet and show an agent in Settings → General → Hidden agents. "
-                       + "New Session will reopen your saved form.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
             // Its own line: beside the buttons at this width it truncated.
             if let error = form.promptProblem ?? error {
                 Text(error)
