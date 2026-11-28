@@ -53,6 +53,7 @@ struct SessionListView: View {
     let add: () -> Void
     let forget: (UUID) -> Void
     @State private var showingComputers = false
+    @State private var showingSettings = false
     /// The folder a Rename… is open for, and the text being typed. An alert
     /// rather than the Mac's sheet: one field, one question.
     @State private var renaming: String?
@@ -375,13 +376,10 @@ struct SessionListView: View {
                         Toggle("Projects in Folders", isOn: $app.showFolderProjects)
                             .disabled(!app.folderView)
                         Toggle("Archived Only", isOn: $app.showArchived)
-                        Toggle("Show Project Emoji", isOn: $app.showProjectEmoji)
-                        Toggle("Open PRs in MergeRight", isOn: $app.mergeRightLinks)
-                        Toggle("Open New Sessions", isOn: $app.autoFocusNewSession)
-                        Divider()
                         Button("Select Sessions", systemImage: "checkmark.circle") { selecting = true }
                             .disabled(app.connection.isDown || app.listedSessions.isEmpty)
                         Divider()
+                        Button("Settings", systemImage: "gearshape") { showingSettings = true }
                         // Off in a build with no notes baked in (`make ios`).
                         Button("What's New") { showingNotes = true }
                             .disabled(WhatsNew.releases.isEmpty)
@@ -393,7 +391,7 @@ struct SessionListView: View {
                 }
                 // Alone on the trailing side, so it never pushes the title.
                 if app.usage != nil || app.codexUsage != nil {
-                    ToolbarItem(placement: .topBarTrailing) { UsageMenu(app: app) }
+                    ToolbarItem(placement: .topBarTrailing) { UsageMenu(app: app, computerName: computerName) }
                 }
                 if selecting {
                     // Mail's Select mode: Done on top, the actions in thumb reach.
@@ -470,6 +468,9 @@ struct SessionListView: View {
             // takes tens of seconds, and by then they may be typing in another
             // session's terminal, which a jump would detach.
             .sheet(isPresented: $creating) { NewSessionSheet(app: app, focus: { path.isEmpty }) }
+            .sheet(isPresented: $showingSettings) {
+                SettingsScreen(app: app, computerName: computerName.isEmpty ? "the connected computer" : computerName)
+            }
             .sheet(isPresented: $showingComputers) {
                 ComputersSheet(computers: computers, busy: app.busy != nil, select: select, add: add, forget: forget)
             }
@@ -477,7 +478,8 @@ struct SessionListView: View {
             // unless another sheet is up; then the alert says where it went.
             .onChange(of: app.failedCreate) { _, failed in
                 guard let failed else { return }
-                if !creating && !showingNotes && !showingAcknowledgements && !showingComputers && app.pendingBatchDelete == nil {
+                if !creating && !showingSettings && !showingNotes && !showingAcknowledgements
+                    && !showingComputers && app.pendingBatchDelete == nil {
                     creating = true
                 } else {
                     app.actionError = "Creating session failed: \(failed.error)\n\n"
@@ -1071,8 +1073,13 @@ extension View {
 /// Agent quota and banked resets. Tap for usage details.
 private struct UsageMenu: View {
     @Bindable var app: AppState
+    let computerName: String
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showingDetails = false
+
+    private var settingsComputerName: String {
+        computerName.isEmpty ? "the connected computer" : computerName
+    }
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -1102,6 +1109,12 @@ private struct UsageMenu: View {
                             UsageSection(usage: usage, agent: "Codex", now: context.date, free: app.showFreeQuota)
                         }
                         Toggle("Show free quota", isOn: $app.showFreeQuota)
+                        NavigationLink("Usage Settings") {
+                            UsageSettingsScreen(app: app, computerName: settingsComputerName)
+                        }
+                        NavigationLink("Manage Agents & Models") {
+                            AgentsAndModelsScreen(app: app, computerName: settingsComputerName)
+                        }
                     }
                 }
                 .navigationTitle("Usage")
