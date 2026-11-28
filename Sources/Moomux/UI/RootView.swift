@@ -1365,6 +1365,11 @@ private struct SessionDetail: View {
             }
         }
         .onChange(of: session.id) { _, _ in showInfo = false; checkingAttach = true }
+        .onChange(of: attached) { _, attached in
+            // A launch hint may require action (for example, trusting capture
+            // hooks). Attaching must not hide it behind the terminal.
+            if attached && !(app.sessionHints[session.id] ?? "").isEmpty { showInfo = true }
+        }
         .inspector(isPresented: $showInfo) {
             SessionInfo(session: session, onAttach: nil)
                 .inspectorColumnWidth(min: 280, ideal: 340, max: 520)
@@ -1423,12 +1428,30 @@ private struct SessionInfo: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let onAttach {
                     HStack {
-                        Button(action: onAttach) {
-                            Label("Attach", systemImage: "terminal")
+                        Group {
+                            if app.isAlive(session) {
+                                Button(action: onAttach) {
+                                    Label("Attach", systemImage: "terminal")
+                                }
+                            } else {
+                                Menu {
+                                    Section("Start fresh with…") {
+                                        ForEach(app.agentNames, id: \.self) { agent in
+                                            Button(agent) { app.startFresh(session, agent: agent) }
+                                                // Do not inherit Attach's shortcut for every agent.
+                                                .keyboardShortcut(nil)
+                                        }
+                                    }
+                                } label: {
+                                    Label("Attach", systemImage: "terminal")
+                                } primaryAction: {
+                                    onAttach()
+                                }
+                                .help("Attach to resume, or choose an agent to start a fresh conversation in this worktree")
+                            }
                         }
                         .keyboardShortcut(.return)
-                        .disabled(!app.canAttach)
-                        .help("Attach this tmux session inside the app, starting it if it isn't running")
+                        .disabled(!app.canAttach || app.busy != nil)
 
 
                         // The Ticket/PR rows below already render the result;
@@ -1477,7 +1500,7 @@ private struct SessionInfo: View {
                         Text("Can't find a tmux binary to attach with.")
                             .foregroundStyle(.secondary)
                     } else if !app.isAlive(session) {
-                        Text("No live tmux session — Attach starts one.")
+                        Text("No live tmux session — Attach resumes it. Use the arrow to start fresh in this worktree.")
                             .foregroundStyle(.secondary)
                     }
                 }

@@ -3103,7 +3103,11 @@ public final class AppState {
     /// `EnsureTmux` and not `OpenSession`, because nothing this app does may
     /// make the core open a terminal window — the core is commonly a launchd
     /// daemon with no terminal to open one in.
-    public func attach(_ session: Session) {
+    public func attach(_ session: Session) { attach(session, started: false) }
+
+    /// A successful fresh start already created tmux. Even if the snapshot
+    /// still says parked, attaching must not issue another start operation.
+    private func attach(_ session: Session, started: Bool) {
         #if os(macOS)
         // A core on another machine: attach over its `Attach` stream unless
         // this machine's tmux has the session (`AttachRoute`). The check is a
@@ -3116,12 +3120,30 @@ public final class AppState {
                     let local = tmux.map { (try? ToolPath.run($0, ["has-session", "-t", "=" + session.tmuxSession])) != nil }
                     return AttachRoute.decide(remoteCore: true, tmuxFound: tmux != nil, localSession: local)
                 }) ?? .remote
-                if route == .remote { attachRemotely(session) } else { attachLocally(session) }
+                if route == .remote { attachRemotely(session) } else { attachLocally(session, started: started) }
             }
             return
         }
         #endif
-        attachLocally(session)
+        attachLocally(session, started: started)
+    }
+
+    public func startFresh(_ session: Session, agent: String) {
+        guard busy == nil, !isAlive(session) else { return }
+        busy = "Starting fresh with \(agent)"
+        Task {
+            defer { busy = nil }
+            do {
+                let hint = try await withoutBlockingTheUI { [client] in
+                    try client.startFresh(id: session.id, agent: agent)
+                }
+                sessionHints[session.id] = hint.isEmpty ? nil : hint
+                await refresh()
+                attach(self.session(id: session.id) ?? session, started: true)
+            } catch {
+                failed("Start fresh", error)
+            }
+        }
     }
 
     #if os(macOS)
@@ -3146,8 +3168,9 @@ public final class AppState {
     public var canAttach: Bool { client.isRemote || ToolPath.find("tmux") != nil }
     #endif
 
-    private func attachLocally(_ session: Session) {
-        guard !isAlive(session) else {
+    private func attachLocally(_ session: Session, started: Bool) {
+        guard !started && !isAlive(session) else {
+            if started { reviving.insert(session.id) }
             attachedSessions.insert(session.id)
             return
         }
@@ -3499,6 +3522,56 @@ extension AppState {
         assert(FakeCore.spin { app.actionError != nil })
         assert(app.actionError == "Delete failed: worktree is locked", app.actionError ?? "")
         assert(!app.connection.isDown)
+
+        // MARK: Start fresh
+
+        let freshCore = FakeCore()
+        let starter = AppState(client: MoomuxClient(socketPath: freshCore.path))
+        _ = freshCore.requests(answering: #"{"result":{"cfg":{},"sessions":[{"id":"p:a","name":"a","project":"p"}]}}"#) {}
+        let startReply = DispatchSemaphore(value: 0)
+        freshCore.on("StartFresh") { socket in
+            _ = startReply.wait(timeout: .now() + 5)
+            try? socket.write(Data(#"{"result":{"hint":"fresh conversation"}}"#.utf8))
+        }
+        starter.startFresh(a, agent: "codex")
+        starter.startFresh(a, agent: "claude")
+        assert(starter.busy != nil, "disable repeated starts before the task gets scheduled")
+        assert(FakeCore.spin { freshCore.count("StartFresh") == 1 })
+        assert(starter.attachedSessions.isEmpty, "do not attach before the core has started tmux")
+        startReply.signal()
+        assert(FakeCore.spin { starter.busy == nil && starter.attachedSessions.contains(a.id) })
+        assert(freshCore.count("StartFresh") == 1, "a repeated click must not start another conversation")
+        assert(freshCore.log.contains(#"{"args":{"agent":"codex","id":"p:a"},"method":"StartFresh"}"#))
+        assert(freshCore.count("EnsureTmux") == 0 && freshCore.count("SetSessionAgent") == 0,
+               "a stale parked snapshot must not trigger an ordinary revival")
+        assert(starter.sessionHints[a.id] == "fresh conversation")
+        starter.detach(a)
+        freshCore.on("StartFresh") {
+            try? $0.write(Data(#"{"err":"unknown method \"StartFresh\""}"#.utf8))
+        }
+        starter.startFresh(a, agent: "claude")
+        assert(FakeCore.spin { starter.busy == nil })
+        assert(starter.actionError?.contains("too old") == true)
+        assert(starter.attachedSessions.isEmpty && freshCore.count("EnsureTmux") == 0,
+               "an old core must refuse, never quietly resume the old conversation")
+        let ownershipError = "cannot verify ownership of the new codex conversation; resume it explicitly in the agent or use Start fresh"
+        freshCore.on("EnsureTmux") {
+            let reply = try! JSONSerialization.data(withJSONObject: ["err": ownershipError])
+            try? $0.write(reply)
+        }
+        starter.actionError = nil
+        starter.attach(a)
+        assert(FakeCore.spin { freshCore.count("EnsureTmux") == 1 && starter.busy == nil })
+        assert(starter.actionError == "Attach failed: \(ownershipError)",
+               "an unowned conversation must surface the core's refusal verbatim")
+        assert(starter.attachedSessions.isEmpty && !starter.reviving.contains(a.id),
+               "a refused resume must not attach or pretend it is reviving")
+        assert(freshCore.count("StartFresh") == 2 && freshCore.count("SetSessionAgent") == 0,
+               "a refused resume must not silently replace the conversation")
+        starter.views[a.id] = try! Wire.decoder.decode(SessionView.self, from: Data(
+            #"{"id":"p:a","state":"working"}"#.utf8))
+        starter.startFresh(a, agent: "claude")
+        assert(starter.busy == nil, "a live session cannot be restarted")
 
         // Hold a model save in flight to check that it never inserts a
         // progress item beside the usage badge, then let Settings refresh.

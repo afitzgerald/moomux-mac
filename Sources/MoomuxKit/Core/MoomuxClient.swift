@@ -434,13 +434,24 @@ public final class MoomuxClient: Sendable {
     }
 
     /// Recreates the session's tmux session and relaunches its agent if the
-    /// tmux session is gone — `OpenSession` minus the terminal tab. The only
-    /// way this app starts a session back up: `OpenSession` itself is never
-    /// sent, since nothing here hands a session to another terminal app.
+    /// tmux session is gone — `OpenSession` minus the terminal tab. This is
+    /// ordinary resume; `StartFresh` is the explicit new-conversation path.
+    /// `OpenSession` is never sent: nothing here opens another terminal app.
     /// A no-op on a live session; returns a hint the caller should surface.
     @discardableResult
     public func ensureTmux(id: String) throws -> String {
         try call("EnsureTmux", Args(id: id)).hint ?? ""
+    }
+
+    /// Starts a new conversation in a parked session's existing worktree.
+    /// The core owns the agent switch and resume identity as one operation.
+    @discardableResult
+    public func startFresh(id: String, agent: String) throws -> String {
+        do {
+            return try call("StartFresh", Args(id: id, agent: agent)).hint ?? ""
+        } catch let Failure.server(message) where message.hasPrefix("unknown method") {
+            throw Failure.server("this moomux core is too old to start a fresh conversation — upgrade it")
+        }
     }
 
     /// Every tile in one call — the core batches it into a single tmux
@@ -939,6 +950,10 @@ public final class MoomuxClient: Sendable {
         expect(#"{"args":{"id":"s1"},"method":"EnsureTmux"}"#, answer: #"{"result":{"hint":"revived"}}"#) {
             check(try client.ensureTmux(id: "s1") == "revived")
         }
+        expect(#"{"args":{"agent":"codex","id":"s1"},"method":"StartFresh"}"#,
+               answer: #"{"result":{"hint":"started fresh"}}"#) {
+            check(try client.startFresh(id: "s1", agent: "codex") == "started fresh")
+        }
         expect(#"{"args":{"ids":["a","b"]},"method":"Capture"}"#, answer: #"{"result":{"screens":{"a":"$ "}}}"#) {
             check(try client.capture(ids: ["a", "b"]) == ["a": "$ "])
         }
@@ -1082,6 +1097,7 @@ public final class MoomuxClient: Sendable {
                                ("ResolveFile", { _ = try client.resolveFile(id: "s", path: "a") }),
                                ("Pair", { _ = try client.pair() }),
                                ("Diff", { _ = try client.diff(id: "s") }),
+                               ("StartFresh", { _ = try client.startFresh(id: "s", agent: "claude") }),
                                ("ReadBaseFile", { _ = try client.readBaseFile(id: "s", path: "a", commit: "") })] as [(String, () throws -> Void)] {
             if case let .server(message)? = refused(#"{"err":"unknown method \"\#(method)\""}"#, call) {
                 assert(message.contains("too old"), message)
