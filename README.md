@@ -1,3 +1,15 @@
+> [!IMPORTANT]
+> **This repository is archived.** Moomux is now a Tauri app for Mac, Windows, Ubuntu, iPhone
+> and Android, developed at [afitzgerald/moomux-tauri](https://github.com/afitzgerald/moomux-tauri).
+> The final release here, [v0.7.0](https://github.com/afitzgerald/moomux-mac/releases/tag/v0.7.0),
+> installs the new app. To keep getting updates, switch taps:
+>
+> ```sh
+> brew uninstall --cask moomux-mac
+> brew tap afitzgerald/moomux https://github.com/afitzgerald/moomux-tauri
+> brew install --cask afitzgerald/moomux/moomux
+> ```
+
 # Moomux.app
 
 **Early alpha.** Built for one person's own daily use, not yet hardened for anyone else's — expect
